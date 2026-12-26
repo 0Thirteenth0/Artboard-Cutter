@@ -7,6 +7,7 @@ top left corner. None shows the whole page. Shares keep their meaning at every p
 from __future__ import annotations
 
 import math
+import re
 
 import pymupdf as fitz
 
@@ -52,12 +53,59 @@ def drop_hidden(data: bytes) -> bytes:
     for spare in (0, 20):  # a letter can reach out of the box that its font gives it
         with fitz.open(stream=data, filetype="pdf") as doc:
             page = doc[0]
+            kept = _set_aside(doc)
             page.clip_to_rect(page.rect + (-spare, -spare, spare, spare))
+            _put_back(doc, kept)
             made = doc.tobytes(garbage=4, deflate=True)
         with fitz.open(stream=made, filetype="pdf") as doc:
             if _looks(doc[0]) == before:
                 return made
     return data
+
+
+# MuPDF takes a gradient that fills its clip for a picture, and drops it unless that would be on the page. So while it
+# clips, there is a mark in place of each, which it leaves alone. The marks count, because it forgets what a name was for.
+_GRADIENT = re.compile(rb"/([^\s/<>\[\](){}%]+)\s+sh(?![^\s/<>\[\](){}%])")
+_MARK = re.compile(rb"/(KeptGradient(\d+))\s+MP(?![^\s/<>\[\](){}%])")
+
+
+def _contents(doc):
+    """The number of every stream that can draw on the first page."""
+    page = doc[0].get_contents()
+    return [xref for xref in range(1, doc.xref_length())
+            if doc.xref_is_stream(xref) and (xref in page or doc.xref_get_key(xref, "Subtype")[1] == "/Form")]
+
+
+def _set_aside(doc):
+    """Put a mark in place of every gradient. Returns the numbers of the gradients."""
+    kept, page = [], doc[0]
+    for xref in _contents(doc):
+        def mark(found, owner=page.xref if xref in page.get_contents() else xref):
+            kind, value = doc.xref_get_key(owner, "Resources/Shading/" + found[1].decode("latin-1"))
+            if kind == "dict":
+                doc.update_object(number := doc.get_new_xref(), value)
+            elif kind == "xref":
+                number = int(value.split()[0])
+            else:
+                return found[0]
+            kept.append(number)
+            return b"/KeptGradient%d MP" % (len(kept) - 1)
+
+        before = doc.xref_stream(xref)
+        if (after := _GRADIENT.sub(mark, before)) != before:
+            doc.update_stream(xref, after)
+    return kept
+
+
+def _put_back(doc, kept):
+    page = doc[0]
+    for xref in _contents(doc):
+        before = doc.xref_stream(xref)
+        for name, n in _MARK.findall(before):
+            owner = page.xref if xref in page.get_contents() else xref
+            doc.xref_set_key(owner, "Resources/Shading/" + name.decode(), f"{kept[int(n)]} 0 R")
+        if (after := _MARK.sub(rb"/\1 sh", before)) != before:
+            doc.update_stream(xref, after)
 
 
 def _looks(page):
