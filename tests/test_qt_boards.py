@@ -148,7 +148,7 @@ class CanvasTests(DesktopCase):
         self.assertIn("1/2", w.drawer.queue_tab.text())
         w.run.click()
         self.wait()
-        self.assertEqual({p.name for p in self.out.iterdir()}, {f"Second_{i}.pdf" for i in range(1, 5)})
+        self.assertEqual({p.name for p in self.out.iterdir()}, {f"Second_{name}.pdf" for name in ("1 Left", "2-1 Top", "2-2 Bottom", "3 Right")})
 
     def test_ctrl_a_respects_text_selection_and_works_from_the_file_list(self):
         self.open_pair()

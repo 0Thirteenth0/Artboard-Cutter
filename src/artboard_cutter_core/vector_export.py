@@ -8,7 +8,7 @@ from pathlib import Path
 import pymupdf as fitz
 
 from .crop import Crop, crop_pdf_page, span
-from .cuts import Cuts, build_layout
+from .cuts import Cuts, build_layout, piece_names
 from .errors import ExportCancelled
 from .jpeg_pdf import jpeg_for_export
 from .logging_config import log_event
@@ -436,7 +436,7 @@ def export_artboards_vector_uniform(
         target_h_mm = height_mm + 2 * bleed_eff
         target_w_pt = mm_to_pt(target_w_mm)
         target_h_pt_requested = mm_to_pt(target_h_mm)
-        final_paths = list(output_plan.final_paths) if output_plan else build_output_paths(outdir, base_name, len(panel_layout), "pdf", preserve_vectors=True)
+        final_paths = list(output_plan.final_paths) if output_plan else build_output_paths(outdir, base_name, len(panel_layout), "pdf", preserve_vectors=True, names=piece_names(cuts, sum(widths_mm), height_mm))
 
         aspect = src_rect.width / src_rect.height
         if jpeg is not None:

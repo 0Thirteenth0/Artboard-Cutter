@@ -4,6 +4,26 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### What is on the screen is what is printed
+
+- The files of an LED screen have the names of the pieces on the canvas, such as `Wall_2-1 Top.pdf`. Files exported under the earlier names are found and offered for replacing.
+- `1100,542` in the list of panel widths is two panels again, not one of 1100.542 mm.
+- White artwork is shown on gray, and a TIFF, JPG or Raster PDF of it gets a red warning, because it would be an empty white picture. Lossless PDF keeps it.
+- Undo of one batch no longer takes back another one that began with the same settings.
+- After a job is opened, the settings and the export are about the same artboard.
+- Pages of one file are named `Poster p2` instead of `Poster2`.
+- A missing file has a **Find the file** button. Sizes and layout stay.
+- Pictures in an LED opening or beside the Manual pieces are no longer called blurry.
+- Dragging inside a crop frame that still covers the whole artwork draws a new frame.
+- **Batch size** says how many artboards it changes. Long names keep the part that differs. The final message counts files and artboards.
+
+### Large artwork loads faster
+
+- Artwork that takes more than half a second to draw is drawn once. Its picture for the screen is kept on the computer, so the overview, switching artboards and opening the job again show it right away. Saving the artwork again draws it again.
+- Exports, sizes, picture quality and white edges still come from the client's own file.
+
 ## [1.8.0]
 
 ### Fixed

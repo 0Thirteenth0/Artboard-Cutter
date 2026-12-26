@@ -3,12 +3,15 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pymupdf as fitz
 import tifffile
 from PIL import Image
 
+import src.artboard_cutter_core.crop as crop_module
+import src.artboard_cutter_core.export as export_module
 from src.artboard_cutter_core.crop import check_crop, crop_pdf_page
 from src.artboard_cutter_core.cuts import Cuts, Piece
 from src.artboard_cutter_core.export import ExportOptions, process_file, write_cropped
@@ -229,6 +232,92 @@ class CropTests(unittest.TestCase):
         with fitz.open(made) as doc:
             self.assertAlmostEqual(doc[0].rect.width, mm_to_pt(120), 2)
             self.assertIn("Vector", doc[0].get_text())
+
+    def half(self, draw):
+        """The left half of a page as a copy for other programs."""
+        path = self.root / "art.pdf"
+        with fitz.open() as doc:
+            draw(doc.new_page(width=400, height=200))
+            doc.save(path)
+        with tempfile.TemporaryDirectory() as folder:
+            self.made = write_cropped(path, 0, (0, 0, .5, 1), "Part", Path(folder)).read_bytes()
+        with fitz.open(stream=self.made) as doc:
+            written = b"".join(doc.xref_stream(n) for n in range(1, doc.xref_length()) if doc.xref_is_stream(n))
+            words = [word for word in ("Seen", "Secret") if word.encode() in written or word.encode().hex().encode() in written]
+            return words, len(doc[0].get_drawings()), len(doc[0].get_images())
+
+    def test_a_copy_does_not_hold_what_the_crop_leaves_out(self):
+        def draw(page):
+            for x, word in ((10, "Seen"), (210, "Secret")):
+                page.insert_text((x, 50), word)
+                page.draw_rect(fitz.Rect(x, 60, x + 50, 90), color=None, fill=(1, 0, 0))
+                shade = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 9, 9))
+                shade.clear_with(x // 2)
+                page.insert_image(fitz.Rect(x, 100, x + 50, 150), pixmap=shade)
+
+        words, shapes, pictures = self.half(draw)
+        self.assertEqual((words, shapes, pictures), (["Seen"], 1, 1))
+
+    def test_a_copy_that_would_look_different_stays_whole(self):
+        def draw(page):
+            page.insert_text((10, 50), "Seen")
+            page.insert_text((210, 50), "Secret")
+
+        def lose(page, _rect, clip=fitz.Page.clip_to_rect):
+            clip(page, fitz.Rect(0, 0, 5, 5))
+
+        with patch.object(fitz.Page, "clip_to_rect", lose):
+            self.assertIn("Secret", self.half(draw)[0])
+
+    def test_gradients_stay_and_the_rest_still_goes(self):
+        def draw(page):
+            page.insert_text((210, 50), "Secret")
+            doc = page.parent
+            content, shading = doc.get_new_xref(), "<</ShadingType 2/ColorSpace/DeviceRGB/Coords[0 0 1 0]/Function<</FunctionType 2/Domain[0 1]/C0[1 0 0]/C1[0 0 1]/N 1>>>>"
+            doc.update_object(content, "<<>>")
+            # At its place by a matrix, as Illustrator writes it, and as large as it is
+            doc.update_stream(content, b"q 60 0 0 60 100 100 cm /Deep sh Q q 40 40 100 30 re W n 0 90 -90 0 150 0 cm /Deep sh Q", new=True)
+            resources = doc.get_new_xref()
+            doc.update_object(resources, f"<</Font {doc.xref_get_key(page.xref, 'Resources/Font')[1]}/Shading<</Deep {shading}>>>>")
+            doc.xref_set_key(page.xref, "Resources", f"{resources} 0 R")
+            doc.xref_set_key(page.xref, "Contents", f"[{' '.join(f'{n} 0 R' for n in (*page.get_contents(), content))}]")
+
+        shown = []
+        for clean in (lambda data: data, crop_module.drop_hidden):
+            with patch.object(export_module, "drop_hidden", clean):
+                words, _shapes, _pictures = self.half(draw)
+            with fitz.open(stream=self.made) as doc:
+                shown.append(doc[0].get_pixmap(dpi=150).samples)
+        self.assertEqual(words, [])
+        self.assertGreater(len(set(shown[0])), 50)  # there are gradients
+        self.assertEqual(*shown)
+
+    def test_small_and_pale_things_count_and_a_hair_of_an_edge_does_not(self):
+        page = np.full((60, 60, 4), 255, np.uint8)
+        page[20:40, 20:40] = 0
+        softer, dot, tint = page.copy(), page.copy(), page.copy()
+        softer[20:40, 20] = 60
+        dot[5, 5] = 200
+        tint[45:50, 45:50] = 247  # 3 percent
+        self.assertTrue(crop_module._alike([page], [softer]))
+        for other in (dot, tint):
+            self.assertFalse(crop_module._alike([page], [other]))
+            self.assertFalse(crop_module._alike([other], [page]))
+
+    def test_words_that_the_frame_cuts_lose_only_the_letters_outside(self):
+        def draw(page):
+            page.draw_rect(page.rect, color=None, fill=(.9, .9, .8))
+            page.insert_text((60, 120), "Secret Seen", fontsize=61.3, color=(0, .4, .2))
+
+        path = self.root / "art.pdf"
+        with fitz.open() as doc:
+            draw(doc.new_page(width=400, height=200))
+            doc.save(path)
+        with fitz.open(write_cropped(path, 0, (.61, .1, .97, .9), "Part", self.root / "copies")) as doc:
+            written = b"".join(doc.xref_stream(n) for n in range(1, doc.xref_length()) if doc.xref_is_stream(n))
+        self.assertIn(b"Seen", written)
+        self.assertNotIn(b"Secret", written)
+        self.assertNotIn(b"Secret".hex().encode(), written)
 
 
 class WhiteEdgeTests(unittest.TestCase):

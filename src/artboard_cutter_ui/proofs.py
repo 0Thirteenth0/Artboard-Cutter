@@ -4,7 +4,7 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QAbstractScrollArea, QFrame
 
-from src.artboard_cutter_core.cuts import panel_labels
+from src.artboard_cutter_core.cuts import piece_names
 from src.artboard_cutter_core.layout import format_panel_label as mm
 
 
@@ -29,12 +29,8 @@ class ProofStrip(QAbstractScrollArea):
         c = self.canvas
         cuts = c.options and c.options.cuts
         if cuts:
-            labels = panel_labels(cuts.leaves(sum(c.options.widths_mm), c.options.height_mm))
-            if cuts.screen:
-                sides = ("Left", "Top", "Bottom", "Right")
-                self.names = [f"{key}   {name}" for key, name in zip(labels, sides, strict=True)]
-            else:
-                self.names = [f"Panel {key}" for key in labels]
+            names = piece_names(cuts, sum(c.options.widths_mm), c.options.height_mm)
+            self.names = [name.replace(" ", "   ") if cuts.screen else f"Panel {name}" for name in names]
         else:
             self.names = [f"Panel {p.index}" for p in c.panels]
         if previous != self.names:

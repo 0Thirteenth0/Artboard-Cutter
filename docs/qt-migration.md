@@ -47,10 +47,10 @@ The Harbor example has a 1,500 × 750 mm opening at X 750 and Y 375. With 10 mm 
 
 | Output | Piece | Finished size | Sheet with allowances |
 | --- | --- | --- | --- |
-| Harbor_1.pdf | 1 · Left | 750 × 1,500 mm | 780 × 1,520 mm |
-| Harbor_2.pdf | 2-1 · Top | 1,500 × 375 mm | 1,540 × 395 mm |
-| Harbor_3.pdf | 2-2 · Bottom | 1,500 × 375 mm | 1,540 × 395 mm |
-| Harbor_4.pdf | 3 · Right | 750 × 1,500 mm | 780 × 1,520 mm |
+| Harbor_1 Left.pdf | 1 · Left | 750 × 1,500 mm | 780 × 1,520 mm |
+| Harbor_2-1 Top.pdf | 2-1 · Top | 1,500 × 375 mm | 1,540 × 395 mm |
+| Harbor_2-2 Bottom.pdf | 2-2 · Bottom | 1,500 × 375 mm | 1,540 × 395 mm |
+| Harbor_3 Right.pdf | 3 · Right | 750 × 1,500 mm | 780 × 1,520 mm |
 
 There is no center sheet. The left and right pieces each have a continuous 20 mm overlap strip along their entire inside edge. The upper and lower pieces have 10 mm bleed along their edges facing the screen. Every rectangular sheet includes the original artwork through its full margins. The PDF TrimBox encloses the finished piece and seam allowances.
 

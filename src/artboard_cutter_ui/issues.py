@@ -5,14 +5,15 @@ from __future__ import annotations
 from dataclasses import fields
 from functools import partial
 from operator import attrgetter
+from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame, QVBoxLayout
+from PySide6.QtWidgets import QFileDialog, QFrame, QVBoxLayout
 
 from src.artboard_cutter_core.issues import find_issues, level, live
 from src.artboard_cutter_core.profiles import ArtworkProfile
 
-from .controls import label, row
+from .controls import ARTWORK, label, row
 from .glow import GLOWS
 
 # Everything that a warning may depend on. Moving and selecting artboards doesn't check them again.
@@ -21,9 +22,9 @@ _state = attrgetter(*(f.name for f in fields(ArtworkProfile)
 
 
 class IssueRow(QFrame):
-    """One warning, with a button that dismisses it."""
+    """One warning, with a button that dismisses it or helps with it."""
 
-    def __init__(self, studio, issue, dismiss):
+    def __init__(self, studio, issue, dismiss, find):
         super().__init__()
         dot = label("●")
         dot.setStyleSheet(f"color: {GLOWS['severe' if issue.severe else 'warning']};")
@@ -37,7 +38,11 @@ class IssueRow(QFrame):
                                          partial(dismiss, issue.code), kind="outline")
             self.dismiss.setAccessibleName(f"Dismiss: {issue.title}")
             self.dismiss.setFixedHeight(26)
-        top = row(dot, self.title, self.dismiss or label("Fix first", "sub"), spacing=6)
+        self.find = None
+        if issue.code == "missing":
+            self.find = studio.button("Find the file…", "Choose where it is now, or a newer one. Sizes and cuts stay.", find, kind="outline")
+            self.find.setFixedHeight(26)
+        top = row(dot, self.title, self.dismiss or self.find or label("Fix first", "sub"), spacing=6)
         top.layout().setStretch(1, 1)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 4)
@@ -78,7 +83,7 @@ class IssueList(QFrame):
                 self.layout().removeWidget(old)
                 old.hide()
                 old.deleteLater()
-            self.rows = {code: IssueRow(self.studio, hits[0][1], self._dismiss) for code, hits in found.items()}
+            self.rows = {code: IssueRow(self.studio, hits[0][1], self._dismiss, self._find) for code, hits in found.items()}
             for i, new in enumerate(self.rows.values()):
                 self.layout().insertWidget(i, new)
         for code, hits in found.items():
@@ -94,6 +99,9 @@ class IssueList(QFrame):
     @property
     def empty(self):
         return not self.rows and self.back.isHidden()
+
+    def _find(self):
+        self.studio.find_file(self.keys())
 
     def _dismiss(self, code):
         self.studio.dismiss_warning(self.keys(), code)
@@ -116,12 +124,12 @@ class IssueActions:
         for gone in self._checked_states.keys() - self.profiles.keys():
             del self._checked_states[gone], self.issues[gone]
         for key, p in self.profiles.items():
-            pictures, unreadable = cache.pictures.get(key, ()), key in cache.failed
+            pictures, white, unreadable = cache.pictures.get(key, ()), key in cache.white, key in cache.failed
             problem = "Enter a positive total width." if key in self.invalid_totals else ""
-            state = _state(p), pictures, unreadable, problem
+            state = _state(p), pictures, white, unreadable, problem
             if self._checked_states.get(key) != state:
                 self._checked_states[key] = state
-                self.issues[key] = find_issues(p, pictures, unreadable=unreadable, problem=problem)
+                self.issues[key] = (*find_issues(p, pictures, white=white, unreadable=unreadable, problem=problem), *self.more_issues(p))
             if found := level(self.issues[key], p.dismissed):
                 levels[key] = found
         scene = self.canvas.scene
@@ -139,6 +147,40 @@ class IssueActions:
             style = f"color: {GLOWS[levels[self.active]]};" if count else ""
             if tab.styleSheet() != style:
                 tab.setStyleSheet(style)
+
+    def more_issues(self, profile):
+        """What only the program around this one knows."""
+        return ()
+
+    def find_file(self, keys):
+        """Ask where the first missing file of these artboards is now."""
+        missing = next((p for p in map(self.profiles.get, keys) if p and p.validation_state == "missing"), None)
+        if self.busy or missing is None:
+            return
+        old = Path(missing.file_path)
+        near = next((folder for folder in (old.parent, self.artwork_folder) if folder and Path(folder).is_dir()), Path.home())
+        name, _ = QFileDialog.getOpenFileName(self, f"Find {old.name}", str(near), ARTWORK)
+        if name and not self.busy:
+            self.use_file(old, Path(name).absolute())
+
+    def use_file(self, old, new):
+        """The artboards of a missing file show this one from now on, at the sizes and with the cuts they have."""
+        if new != old and new in self.tree.groups:
+            self._status(f"{new.name} is in this job already.", True, temporary=True)
+            return
+        rows = [key for key, p in self.profiles.items() if Path(p.file_path) == old]
+        for key in rows:
+            p = self.profiles[key]
+            p.file_path = str(new)
+            p.mark_edited()
+            self.canvas.cache.invalidate(key)
+        self.tree.rebuild(list(self.profiles.items()))
+        self._title()
+        self.schedule_recovery()
+        self._refresh()
+        if self.active in rows:
+            self.preview(self.active)
+        self.canvas.update()
 
     def dismiss_warning(self, keys, code):
         if self.busy:

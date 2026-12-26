@@ -185,7 +185,7 @@ class ArtboardSelectionTests(DesktopCase):
 
     def test_export_writes_only_the_selected_artboard_and_empty_selection_prints_nothing(self):
         w = self.w
-        self.queue(self.row(selected=False), self.row(self.png("Other")))
+        self.queue(self.row(), self.row(self.png("Other"), selected=False))
         self.click(self.inside())
         self.click(QPoint(2, 2))
         self.expect_selected(False)

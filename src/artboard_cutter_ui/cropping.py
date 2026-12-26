@@ -17,7 +17,7 @@ from src.artboard_cutter_core.layout import format_panel_label
 from src.artboard_cutter_core.sizing import cropped_size
 from src.artboard_cutter_core.white_edges import find_white_edges
 
-from .backend import load_document
+from .backend import kept_document, load_document
 from .canvas import preview_image
 from .controls import Field, above, label, row
 from .render_process import large_source
@@ -95,6 +95,10 @@ class CropView(QWidget):
     def hit(self, pos):
         frame = self.place(self.crop)
         if not frame.adjusted(-REACH, -REACH, REACH, REACH).contains(pos):
+            return "new"
+        # The whole artwork can't be moved, and nor does it help while every edge is out of sight.
+        inside = frame.adjusted(REACH, REACH, -REACH, -REACH).contains(pos)
+        if inside and (tuple(self.crop) == WHOLE or frame.contains(QRectF(self.rect()))):
             return "new"
         # A small frame still needs room inside to move it.
         dx, dy = min(REACH, frame.width() / 4), min(REACH, frame.height() / 4)
@@ -306,7 +310,7 @@ class CropDialog(QDialog):
                                    lambda: self.view.set_crop(WHOLE), "reset", "outline")
         for button in (self.white, self.whole):
             button.setAutoDefault(False)
-        layout.addWidget(row(label("Drag the frame around what should print", "heading"), None, self.white, self.whole))
+        layout.addWidget(row(label("Drag a frame around what should print", "heading"), None, self.white, self.whole))
         layout.addWidget(self.view, 1)
         self.fields = {}
         for name in ("Width", "Height", "Left", "Top", "Right", "Bottom"):
@@ -347,7 +351,9 @@ class CropDialog(QDialog):
 
     def _read(self, crop, cancelled):
         path, page = Path(self.profile.file_path), self.profile.source_page_index
-        if large_source(path):
+        if doc := kept_document(path, page, crop=crop):
+            pass
+        elif large_source(path):
             doc = self.studio.workers.renderer.call("preview", path, page, crop, cancelled=cancelled)
         else:
             doc = load_document(path, page, preview_only=True, cancelled=cancelled, crop=crop)

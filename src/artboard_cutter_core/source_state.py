@@ -68,6 +68,7 @@ class SourcePage:
     page_count: int
     colors: ArtworkColors | None = None  # read with the preview only
     pictures: tuple[Picture, ...] = ()
+    white: bool = False  # mostly white artwork on an empty page, known from the preview only
 
     @classmethod
     def from_page(cls, revision, page, page_count):

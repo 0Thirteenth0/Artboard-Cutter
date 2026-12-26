@@ -22,8 +22,9 @@ from src.artboard_cutter_core.profiles import (
 )
 from src.artboard_cutter_core.source_state import SourcePage, source_stamp
 
-from .backend import SAMPLE_PATH, load_document, sample_source
+from .backend import SAMPLE_PATH, kept_document, load_document, sample_source
 from .canvas import preview_image
+from .controls import ARTWORK
 from .editor import History, measurements
 from .previews import PreviewCache
 from .render_process import large_source
@@ -107,7 +108,7 @@ class ArtworkActions:
             return
         files, _ = QFileDialog.getOpenFileNames(
             self, "Add artwork", str(self.artwork_folder or self.session.settings.last_input_path),
-            "Artwork (*.pdf *.ai *.tif *.tiff *.jpg *.jpeg *.png);;All files (*.*)",
+            ARTWORK,
         )
         if files:
             self.add_files(files)
@@ -130,7 +131,7 @@ class ArtworkActions:
     def add_files(self, paths, *, sample=False):
         if self.busy:
             return
-        values = defaults(self.profile or self.session.settings)
+        values = defaults(self.profile) if self.profile else self.first_values()
         for name in paths:
             path = Path(name).expanduser().absolute()
             use_sample = sample and path == SAMPLE_PATH
@@ -152,6 +153,10 @@ class ArtworkActions:
                 self.imports.append((self.import_epoch, path, values, use_sample))
         self.drawer.update_count()
         self._import_next()
+
+    def first_values(self):
+        """The settings of the first artwork: those that were used last."""
+        return defaults(self.session.settings)
 
     def _import_next(self):
         if self.import_active or not self.imports or self.busy:
@@ -292,7 +297,8 @@ class ArtworkActions:
         self.tree.reset_queue()
         if profiles:
             added = self.tree.append(profiles)
-            self.tree.select_key(added[0])
+            # What a job has selected is also what its settings are for.
+            self.tree.select_key(next((key for key in added if key in self.tree.checked), added[0]))
             self.drawer.auto_open()
         else:
             self.workers.release_renderer()
@@ -473,7 +479,7 @@ class ArtworkActions:
                     reserved.append(p.file_name)
                     continue
                 i = p.source_page_index
-                fallback = f"{path.stem}{i+1}" if p.source_page_count > 1 else path.stem
+                fallback = f"{path.stem} p{i+1}" if p.source_page_count > 1 else path.stem
                 candidates.append(sanitize_output_name(names[i] if i < len(names) else fallback, fallback))
                 editable.append(child)
             unique = make_unique_output_names(reserved + candidates)[len(reserved):]
@@ -494,7 +500,7 @@ class ArtworkActions:
     def _title(self):
         p = self.profile
         self.canvas.scene.active = self.active
-        self.inspector.set_title(p.file_name)
+        self.inspector.set_title(p.file_name, [one.file_name for one in self.profiles.values()])
         count = len(self.canvas.selected_boards)
         if count > 1 and self.active in self.canvas.selected_boards and not self.canvas.inspector_open:
             self.name.set_value(f"{count} artboards selected")
@@ -560,7 +566,9 @@ class ArtworkActions:
         def read():
             if cached and source_stamp(path) == cached[1].revision:
                 return cached
-            if large_source(path):
+            if doc := kept_document(path, index, crop=crop):
+                pass  # not even the renderer has to start
+            elif large_source(path):
                 doc = self.workers.renderer.call("preview", path, index, crop, cancelled=cancel.is_set)
             else:
                 doc = load_document(path, index, preview_only=True, cancelled=cancel.is_set, crop=crop,
@@ -570,7 +578,7 @@ class ArtworkActions:
             source = doc.profile
             return preview_image(doc.image), SourcePage(
                 source.source_revision, source.original_width_mm, source.original_height_mm, source.source_page_count,
-                doc.colors, doc.pictures)
+                doc.colors, doc.pictures, doc.white)
 
         def finished(result, error):
             self.current_preview = None

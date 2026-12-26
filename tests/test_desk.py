@@ -265,6 +265,23 @@ class DeskTests(unittest.TestCase):
         QTest.keyClick(page.height_edit, Qt.Key.Key_Return)
         self.assertEqual(float(page.profile.height_mm), 1500)
 
+    def test_commas_separate_the_widths_of_panels(self):
+        self.add("Wall")
+        page = self.page
+        page.pick_boards({page.active})
+        page.list_mode = True
+        page._show_widths()
+        field = page.widths.fields[0]
+        field.setFocus()
+        field.selectAll()
+        QTest.keyClicks(field, "1100,542")
+        QTest.keyClick(field, Qt.Key.Key_Return)
+        self.assertEqual(page.profile.panel_widths.replace(",", " ").split(), ["1100", "542"])
+
+    def test_batch_size_says_how_many_artboards_it_changes(self):
+        self.add("Wall", "Sign")
+        self.assertEqual(self.page.size_quick.name, "Batch size, all 2")
+
     def test_a_picture_with_few_dots_keeps_the_size_it_was_saved_with(self):
         Image.new("RGB", (400, 200)).save(self.root / "Banner.jpg", dpi=(10, 10))
         self.page.add_files([self.root / "Banner.jpg"])

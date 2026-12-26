@@ -12,7 +12,7 @@ from time import monotonic
 
 from .color_management import read_output_profile
 from .crop import check_crop
-from .cuts import build_layout
+from .cuts import build_layout, piece_names
 from .errors import ExportCancelled, error_message
 from .export import ExportOptions, process_file
 from .layout import parse_widths_list
@@ -142,6 +142,7 @@ def inspect_outputs(outdir, export_jobs, sources, check_cancelled):
             values.cuts.count if values.cuts else len(values.widths_mm),
             values.export_format,
             preserve_vectors=values.preserve_vectors,
+            names=piece_names(values.cuts, sum(values.widths_mm), values.height_mm),
         )
         plan = OutputPlan.capture(paths, cleanup_stale=True, check_cancelled=check_cancelled)
         if not values.preserve_vectors and values.icc_mode != "Off":
@@ -226,6 +227,7 @@ class BatchResult:
     completed: int
     failed: int
     cancelled: bool
+    files: int = 0
 
 
 def _print_job(job, options, publish):
@@ -253,12 +255,12 @@ def _print_job(job, options, publish):
 
 def run_batch(jobs, plans, directory, cancelled, publish) -> BatchResult:
     """Finish each approved set or roll it back. Keep completed jobs on cancellation."""
-    completed = failed = 0
+    completed = failed = files = 0
 
     def interrupt(start):
         for pending in jobs[start:]:
             publish("state", pending.iid, "Interrupted", "pending")
-        return BatchResult(completed, failed, True)
+        return BatchResult(completed, failed, True, files)
 
     for index, job in enumerate(jobs):
         if cancelled():
@@ -279,6 +281,7 @@ def run_batch(jobs, plans, directory, cancelled, publish) -> BatchResult:
             publish("log", f"[ERROR] {job.source_path}: {error_message(exc)}")
         else:
             completed += 1
+            files += len(plans[job.iid].final_paths)
             publish("state", job.iid, "Done", "valid")
         publish("progress", index + 1)
-    return BatchResult(completed, failed, False)
+    return BatchResult(completed, failed, False, files)

@@ -16,6 +16,9 @@ from .layout import check_panel_limit
 from .source_state import check_source
 
 
+PIECE = r"[1-9][0-9]*(?:-[1-9][0-9]*)?(?: (?:Left|Top|Bottom|Right))?"  # what ends the name of a print file, see piece_names()
+
+
 class OutputConflictError(RuntimeError):
     """Raised when an export would overwrite files without permission."""
 
@@ -40,13 +43,17 @@ def build_output_paths(
     export_fmt: str,
     *,
     preserve_vectors: bool = False,
+    names=(),
 ) -> list[Path]:
+    """names are those of piece_names(), for artwork with its own cuts."""
     if panel_count < 1:
         raise ValueError("At least one output panel is required.")
     check_panel_limit(panel_count)
     extension = normalized_extension(export_fmt, preserve_vectors)
     root = Path(output_root)
-    return [root / f"{base_name}_{index}.{extension}" for index in range(1, panel_count + 1)]
+    if names and len(names) != panel_count:
+        raise ValueError("Every piece needs a name of its own.")
+    return [root / f"{base_name}_{name}.{extension}" for name in names or range(1, panel_count + 1)]
 
 
 def find_stale_panel_outputs(output_paths: list[Path]) -> list[Path]:
@@ -54,11 +61,11 @@ def find_stale_panel_outputs(output_paths: list[Path]) -> list[Path]:
     if not output_paths:
         return []
     first = output_paths[0]
-    match = re.match(r"^(.*)_1(\.[^.]+)$", first.name, flags=re.IGNORECASE)
+    match = re.match(r"^(.*)_1(?:-1)?(?: Left)?(\.[^.]+)$", first.name, flags=re.IGNORECASE)
     if not match or not first.parent.exists():
         return []
     prefix, suffix = match.groups()
-    pattern = re.compile(rf"^{re.escape(prefix)}_[1-9][0-9]*{re.escape(suffix)}$", re.IGNORECASE)
+    pattern = re.compile(rf"^{re.escape(prefix)}_{PIECE}{re.escape(suffix)}$", re.IGNORECASE)
     planned = {os.path.normcase(str(path.resolve())) for path in output_paths}
     stale = []
     for candidate in first.parent.iterdir():

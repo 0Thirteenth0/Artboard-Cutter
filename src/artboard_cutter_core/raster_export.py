@@ -14,7 +14,7 @@ import pymupdf as fitz
 
 from .color_management import normalize_icc_mode, prepare_color_management
 from .crop import Crop, crop_pdf_page, crop_rect
-from .cuts import Cuts, CutSheet, build_layout
+from .cuts import Cuts, CutSheet, build_layout, piece_names
 from .errors import ExportCancelled
 from .logging_config import log_event
 from .output_io import OutputPlan, StagedOutputSet, build_output_paths
@@ -923,7 +923,7 @@ def export_artboards_streaming_from_src(
         target_w_pt = mm_to_pt(target_w_mm)
         target_h_pt = mm_to_pt(target_h_mm)
         sx, sy = compute_scale_matrix(src_rect, target_w_pt, target_h_pt)
-        final_paths = list(output_plan.final_paths) if output_plan else build_output_paths(outdir, base_name, len(panel_layout), export_fmt)
+        final_paths = list(output_plan.final_paths) if output_plan else build_output_paths(outdir, base_name, len(panel_layout), export_fmt, names=piece_names(cuts, sum(widths_mm), height_mm))
         panel_sizes_pt = [(mm_to_pt(p.outer_width), mm_to_pt(p.outer_height) if cuts else target_h_pt)
                           for p in panel_layout]
         pixel_layout = panel_layout if export_fmt_lc != "pdf" else None
