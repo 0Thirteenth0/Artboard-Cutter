@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - White artwork is shown on gray, and a TIFF, JPG or Raster PDF of it gets a red warning, because it would be an empty white picture. Lossless PDF keeps it.
 - Undo of one batch no longer takes back another one that began with the same settings.
 - After a job is opened, the settings and the export are about the same artboard.
+- Pages of one file are named `Poster p2` instead of `Poster2`.
 - A missing file has a **Find the file** button. Sizes and layout stay.
 - Pictures in an LED opening or beside the Manual pieces are no longer called blurry.
 - Dragging inside a crop frame that still covers the whole artwork draws a new frame.
