@@ -9,11 +9,13 @@ from __future__ import annotations
 import math
 import re
 
+import numpy as np
 import pymupdf as fitz
 
 Crop = tuple[float, float, float, float]
 WHOLE: Crop = (0.0, 0.0, 1.0, 1.0)
 _NEAR = 1e-9
+SAME = 3  # of 255. Less than any tint that prints
 
 
 def check_crop(value) -> Crop | None:
@@ -58,7 +60,7 @@ def drop_hidden(data: bytes) -> bytes:
             _put_back(doc, kept)
             made = doc.tobytes(garbage=4, deflate=True)
         with fitz.open(stream=made, filetype="pdf") as doc:
-            if _looks(doc[0]) == before:
+            if _alike(before, _looks(doc[0])):
                 return made
     return data
 
@@ -113,7 +115,20 @@ def _looks(page):
     size = 1500 / max(page.rect.width, page.rect.height, 1)
     shown = [page.get_pixmap(matrix=fitz.Matrix(size, size), colorspace=space, alpha=alpha)
              for space, alpha in ((fitz.csRGB, True), (fitz.csCMYK, False))]
-    return [(one.width, one.height, one.digest) for one in shown]
+    return [np.frombuffer(one.samples, np.uint8).reshape(one.height, one.width, one.n) for one in shown]
+
+
+def _alike(before, after):
+    """Whether two pictures show the same. Spacing of letters is rounded when they are written again, so edges may differ by a hair."""
+    return all(a.shape == b.shape and (np.array_equal(a, b) or _within(a, b) and _within(b, a)) for a, b in zip(before, after, strict=True))
+
+
+def _within(one, other):
+    """Whether every dot has a color that the other picture has there or right beside it, or one in between."""
+    low = high = np.pad(other, ((1, 1), (1, 1), (0, 0)), "edge")
+    for cut in (np.s_[:-2], np.s_[1:-1], np.s_[2:]), (np.s_[:, :-2], np.s_[:, 1:-1], np.s_[:, 2:]):
+        low, high = np.minimum.reduce([low[c] for c in cut]), np.maximum.reduce([high[c] for c in cut])
+    return bool(((one >= low - np.minimum(low, SAME)) & (one <= high + np.minimum(255 - high, SAME))).all())
 
 
 def crop_pdf_page(doc, index: int, crop: Crop | None) -> None:

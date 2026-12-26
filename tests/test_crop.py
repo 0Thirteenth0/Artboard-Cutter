@@ -260,9 +260,38 @@ class CropTests(unittest.TestCase):
             page.insert_text((10, 50), "Seen")
             page.insert_text((210, 50), "Secret")
 
-        looks = iter(range(99))
-        with patch.object(crop_module, "_looks", lambda page: next(looks)):
+        def lose(page, _rect, clip=fitz.Page.clip_to_rect):
+            clip(page, fitz.Rect(0, 0, 5, 5))
+
+        with patch.object(fitz.Page, "clip_to_rect", lose):
             self.assertIn("Secret", self.half(draw)[0])
+
+    def test_small_and_pale_things_count_and_a_hair_of_an_edge_does_not(self):
+        page = np.full((60, 60, 4), 255, np.uint8)
+        page[20:40, 20:40] = 0
+        softer, dot, tint = page.copy(), page.copy(), page.copy()
+        softer[20:40, 20] = 60
+        dot[5, 5] = 200
+        tint[45:50, 45:50] = 247  # 3 percent
+        self.assertTrue(crop_module._alike([page], [softer]))
+        for other in (dot, tint):
+            self.assertFalse(crop_module._alike([page], [other]))
+            self.assertFalse(crop_module._alike([other], [page]))
+
+    def test_words_that_the_frame_cuts_lose_only_the_letters_outside(self):
+        def draw(page):
+            page.draw_rect(page.rect, color=None, fill=(.9, .9, .8))
+            page.insert_text((60, 120), "Secret Seen", fontsize=61.3, color=(0, .4, .2))
+
+        path = self.root / "art.pdf"
+        with fitz.open() as doc:
+            draw(doc.new_page(width=400, height=200))
+            doc.save(path)
+        with fitz.open(write_cropped(path, 0, (.61, .1, .97, .9), "Part", self.root / "copies")) as doc:
+            written = b"".join(doc.xref_stream(n) for n in range(1, doc.xref_length()) if doc.xref_is_stream(n))
+        self.assertIn(b"Seen", written)
+        self.assertNotIn(b"Secret", written)
+        self.assertNotIn(b"Secret".hex().encode(), written)
 
 
 class WhiteEdgeTests(unittest.TestCase):
