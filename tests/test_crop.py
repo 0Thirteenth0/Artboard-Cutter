@@ -11,6 +11,7 @@ import tifffile
 from PIL import Image
 
 import src.artboard_cutter_core.crop as crop_module
+import src.artboard_cutter_core.export as export_module
 from src.artboard_cutter_core.crop import check_crop, crop_pdf_page
 from src.artboard_cutter_core.cuts import Cuts, Piece
 from src.artboard_cutter_core.export import ExportOptions, process_file, write_cropped
@@ -238,7 +239,9 @@ class CropTests(unittest.TestCase):
         with fitz.open() as doc:
             draw(doc.new_page(width=400, height=200))
             doc.save(path)
-        with fitz.open(write_cropped(path, 0, (0, 0, .5, 1), "Part", self.root / "copies")) as doc:
+        with tempfile.TemporaryDirectory() as folder:
+            self.made = write_cropped(path, 0, (0, 0, .5, 1), "Part", Path(folder)).read_bytes()
+        with fitz.open(stream=self.made) as doc:
             written = b"".join(doc.xref_stream(n) for n in range(1, doc.xref_length()) if doc.xref_is_stream(n))
             words = [word for word in ("Seen", "Secret") if word.encode() in written or word.encode().hex().encode() in written]
             return words, len(doc[0].get_drawings()), len(doc[0].get_images())
@@ -265,6 +268,29 @@ class CropTests(unittest.TestCase):
 
         with patch.object(fitz.Page, "clip_to_rect", lose):
             self.assertIn("Secret", self.half(draw)[0])
+
+    def test_gradients_stay_and_the_rest_still_goes(self):
+        def draw(page):
+            page.insert_text((210, 50), "Secret")
+            doc = page.parent
+            content, shading = doc.get_new_xref(), "<</ShadingType 2/ColorSpace/DeviceRGB/Coords[0 0 1 0]/Function<</FunctionType 2/Domain[0 1]/C0[1 0 0]/C1[0 0 1]/N 1>>>>"
+            doc.update_object(content, "<<>>")
+            # At its place by a matrix, as Illustrator writes it, and as large as it is
+            doc.update_stream(content, b"q 60 0 0 60 100 100 cm /Deep sh Q q 40 40 100 30 re W n 0 90 -90 0 150 0 cm /Deep sh Q", new=True)
+            resources = doc.get_new_xref()
+            doc.update_object(resources, f"<</Font {doc.xref_get_key(page.xref, 'Resources/Font')[1]}/Shading<</Deep {shading}>>>>")
+            doc.xref_set_key(page.xref, "Resources", f"{resources} 0 R")
+            doc.xref_set_key(page.xref, "Contents", f"[{' '.join(f'{n} 0 R' for n in (*page.get_contents(), content))}]")
+
+        shown = []
+        for clean in (lambda data: data, crop_module.drop_hidden):
+            with patch.object(export_module, "drop_hidden", clean):
+                words, _shapes, _pictures = self.half(draw)
+            with fitz.open(stream=self.made) as doc:
+                shown.append(doc[0].get_pixmap(dpi=150).samples)
+        self.assertEqual(words, [])
+        self.assertGreater(len(set(shown[0])), 50)  # there are gradients
+        self.assertEqual(*shown)
 
     def test_small_and_pale_things_count_and_a_hair_of_an_edge_does_not(self):
         page = np.full((60, 60, 4), 255, np.uint8)

@@ -339,8 +339,11 @@ def write_cropped(path: Path, page_index: int, crop: Crop, name: str, folder: Pa
     made, = process_file(path, options).output_paths
     try:
         with PDF_OPERATION_LOCK:
-            clean = drop_hidden(made.read_bytes())
-        made.write_bytes(clean)
-    except (RuntimeError, ValueError):  # it is a right copy without this too
+            clean = drop_hidden(whole := made.read_bytes())
+        if clean is whole:
+            log_event(get_logger("export", filename="export.log"), 30, "crop_kept_whole", file=str(path))
+        else:
+            made.write_bytes(clean)
+    except Exception:  # MuPDF raises plain ones. It is a right copy without this too
         get_logger("export", filename="export.log").exception("What lies outside the crop could not be taken out of %s", made)
     return made

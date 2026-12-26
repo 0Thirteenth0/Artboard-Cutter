@@ -65,10 +65,11 @@ def drop_hidden(data: bytes) -> bytes:
     return data
 
 
-# MuPDF takes a gradient that fills its clip for a picture, and drops it unless that would be on the page. So while it
-# clips, there is a mark in place of each, which it leaves alone. The marks count, because it forgets what a name was for.
+# MuPDF takes a gradient that fills its clip for a picture, and drops it unless that would be on the page. So each gets a
+# form of its own, which stays with its place and size, and while MuPDF clips there is only a mark in it.
 _GRADIENT = re.compile(rb"/([^\s/<>\[\](){}%]+)\s+sh(?![^\s/<>\[\](){}%])")
 _MARK = re.compile(rb"/(KeptGradient(\d+))\s+MP(?![^\s/<>\[\](){}%])")
+_FORM = "<</Type/XObject/Subtype/Form/BBox[-1000000 -1000000 1000000 1000000]/Resources<<>>>>"
 
 
 def _contents(doc):
@@ -78,8 +79,16 @@ def _contents(doc):
             if doc.xref_is_stream(xref) and (xref in page or doc.xref_get_key(xref, "Subtype")[1] == "/Form")]
 
 
+def _add_resource(doc, owner, group, name, xref):
+    path = []
+    for key in ("Resources", group):  # each can be an object of its own, and PyMuPDF writes only into the one it is given
+        kind, value = doc.xref_get_key(owner, "/".join((*path, key)))
+        owner, path = (int(value.split()[0]), []) if kind == "xref" else (owner, [*path, key])
+    doc.xref_set_key(owner, "/".join((*path, name)), f"{xref} 0 R")
+
+
 def _set_aside(doc):
-    """Put a mark in place of every gradient. Returns the numbers of the gradients."""
+    """Put a form with a mark in place of every gradient. Returns the numbers of the gradients."""
     kept, page = [], doc[0]
     for xref in _contents(doc):
         def mark(found, owner=page.xref if xref in page.get_contents() else xref):
@@ -90,8 +99,12 @@ def _set_aside(doc):
                 number = int(value.split()[0])
             else:
                 return found[0]
+            name = f"KeptGradient{len(kept)}"
             kept.append(number)
-            return b"/KeptGradient%d MP" % (len(kept) - 1)
+            doc.update_object(form := doc.get_new_xref(), _FORM)
+            doc.update_stream(form, f"/{name} MP".encode(), new=True)
+            _add_resource(doc, owner, "XObject", name, form)
+            return f"/{name} Do".encode()
 
         before = doc.xref_stream(xref)
         if (after := _GRADIENT.sub(mark, before)) != before:
@@ -100,12 +113,10 @@ def _set_aside(doc):
 
 
 def _put_back(doc, kept):
-    page = doc[0]
     for xref in _contents(doc):
         before = doc.xref_stream(xref)
         for name, n in _MARK.findall(before):
-            owner = page.xref if xref in page.get_contents() else xref
-            doc.xref_set_key(owner, "Resources/Shading/" + name.decode(), f"{kept[int(n)]} 0 R")
+            doc.xref_set_key(xref, "Resources", f"<</Shading<</{name.decode()} {kept[int(n)]} 0 R>>>>")
         if (after := _MARK.sub(rb"/\1 sh", before)) != before:
             doc.update_stream(xref, after)
 

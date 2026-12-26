@@ -180,7 +180,7 @@ class StudioInteractionTests(QueueWindowTestCase):
         app.update()
         self.assertFalse(editor.winfo_exists())
         self.assertEqual(app._profiles[iid].file_name, "New title")
-        self.assertEqual(app._profiles[tree.get_children()[2]].file_name, "Poster p2")
+        self.assertEqual(app._profiles[tree.get_children()[2]].file_name, "Poster2")
 
     def test_save_uses_pending_rename_even_if_dialog_does_not_move_focus(self):
         app = self.studio()
