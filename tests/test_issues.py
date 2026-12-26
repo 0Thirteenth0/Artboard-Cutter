@@ -1,11 +1,16 @@
 """Warnings glow around artboards and are listed in the settings, and exporting never asks about them."""
+from dataclasses import replace
+from unittest.mock import patch
+
 import numpy as np
 import pymupdf as fitz
 from PIL import Image
 from PySide6.QtCore import QPoint
 
+from src.artboard_cutter_core.cuts import Cuts, Piece
 from src.artboard_cutter_core.issues import find_issues, level
 from src.artboard_cutter_core.jobs import load_job, save_job
+from src.artboard_cutter_core.picture_quality import Picture
 from src.artboard_cutter_ui.glow import GLOWS
 from tests.qt_case import DesktopCase
 
@@ -56,6 +61,68 @@ class IssueTests(DesktopCase):
         for name, words in why.items():
             issue, = find_issues(self.row(file_path=str(self.root / name)), unreadable=True)
             self.assertIn(words, issue.text)
+
+    def logo(self, name="Logo", color=(1, 1, 1), page=False):
+        """Letters on an empty page, or on a page of their own colour."""
+        path = self.root / f"{name}.pdf"
+        with fitz.open() as document:
+            sheet = document.new_page(width=300, height=100)
+            if page:
+                sheet.draw_rect(sheet.rect, color=None, fill=color)
+            for x in (20, 120, 220):
+                sheet.draw_rect(fitz.Rect(x, 20, x + 60, 80), color=None, fill=color)
+            document.save(path)
+        return path
+
+    def test_white_artwork_is_shown_on_grey_and_warned_about_where_it_would_vanish(self):
+        w = self.w
+        white, dark, sheet = self.queue(*(self.row(path, panel_widths="300", height_mm="100", export_mode="PDF Preserve") for path in (
+            self.logo(), self.logo("Dark", (.2, 0, 0)), self.logo("Sheet", page=True))))
+        self.wait(lambda: len(w.canvas.cache.pictures) == 3)
+        self.assertEqual(w.canvas.cache.white, {white})
+        self.assertEqual(w.canvas.cache.thumbnail(white).pixelColor(0, 0).name(), "#707a8a")
+        self.assertEqual(w.canvas.cache.thumbnail(dark).pixelColor(0, 0).name(), "#ffffff")
+        self.assertEqual([i.code for key in (white, dark, sheet) for i in w.issues[key]], [])
+        for kind, words in (("TIFF", "in a TIFF"), ("JPG", "in a JPG"), ("PDF", "in a raster PDF")):
+            for key in (white, dark, sheet):
+                w.profiles[key].export_mode, w.profiles[key].export_format = "Raster", kind
+                w.profiles[key].apply_export_mode_rules()
+            w.check_issues()
+            issue, = w.issues[white]
+            self.assertEqual((issue.code, issue.severe, w.issues[dark], w.issues[sheet]), ("white", True, (), ()))
+            self.assertIn(words, issue.text)
+
+    def test_a_picture_only_counts_where_it_prints(self):
+        """It lies at the bottom right of the artwork."""
+        picture = Picture((30, 30), (300, 0), (0, 300), (.6, .6, .9, .9))
+        row = self.row(panel_widths="1000", height_mm="1000", original_width_mm=1000, original_height_mm=1000)
+        found = lambda cuts: [i.code for i in find_issues(replace(row, cuts=cuts, bleed_mm="10", overlap_mm="20"), (picture,))]
+        self.assertEqual(found(None), ["very blurry"])
+        self.assertEqual(found(Cuts(pieces=(Piece(0, 0, 400, 400),))), [])
+        self.assertEqual(found(Cuts(pieces=(Piece(0, 0, 595, 595),))), ["very blurry"])  # within its bleed
+        self.assertEqual(found(Cuts(screen=Piece(550, 550, 400, 400))), [])
+        self.assertEqual(found(Cuts(screen=Piece(700, 550, 250, 400))), ["very blurry"])
+
+    def test_a_missing_file_is_found_again_with_its_sizes(self):
+        w = self.w
+        old = self.png("Old")
+        key, other = self.queue(self.row(old, panel_widths="30 40", height_mm="50"), self.row())
+        self.wait()
+        job = self.root / "Wall.artboard-job"
+        save_job(job, list(w.profiles.values()))
+        new = old.rename(self.root / "New.png")
+        w.load_job_path(job)
+        self.wait()
+        key, other = w.profiles
+        w.pick_board(key)
+        self.assertEqual([i.code for i in w.issues[key]], ["missing"])
+        with patch("src.artboard_cutter_ui.issues.QFileDialog.getOpenFileName", return_value=(str(new), "")):
+            w.issue_list.rows["missing"].find.click()
+        self.wait(lambda: w.canvas.cache.thumbnail(key))
+        self.assertNotIn("missing", [i.code for i in w.issues[key]])
+        p = w.profiles[key]
+        self.assertEqual((p.file_path, p.panel_widths, p.height_mm, list(w.profiles)), (str(new), "30 40", "50", [key, other]))
+        self.assertIn(new, w.tree.groups)
 
     def test_glow_and_dismiss(self):
         w = self.w

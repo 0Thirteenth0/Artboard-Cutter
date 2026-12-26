@@ -3,12 +3,14 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pymupdf as fitz
 import tifffile
 from PIL import Image
 
+import src.artboard_cutter_core.crop as crop_module
 from src.artboard_cutter_core.crop import check_crop, crop_pdf_page
 from src.artboard_cutter_core.cuts import Cuts, Piece
 from src.artboard_cutter_core.export import ExportOptions, process_file, write_cropped
@@ -229,6 +231,38 @@ class CropTests(unittest.TestCase):
         with fitz.open(made) as doc:
             self.assertAlmostEqual(doc[0].rect.width, mm_to_pt(120), 2)
             self.assertIn("Vector", doc[0].get_text())
+
+    def half(self, draw):
+        """The left half of a page as a copy for other programs."""
+        path = self.root / "art.pdf"
+        with fitz.open() as doc:
+            draw(doc.new_page(width=400, height=200))
+            doc.save(path)
+        with fitz.open(write_cropped(path, 0, (0, 0, .5, 1), "Part", self.root / "copies")) as doc:
+            written = b"".join(doc.xref_stream(n) for n in range(1, doc.xref_length()) if doc.xref_is_stream(n))
+            words = [word for word in ("Seen", "Secret") if word.encode() in written or word.encode().hex().encode() in written]
+            return words, len(doc[0].get_drawings()), len(doc[0].get_images())
+
+    def test_a_copy_does_not_hold_what_the_crop_leaves_out(self):
+        def draw(page):
+            for x, word in ((10, "Seen"), (210, "Secret")):
+                page.insert_text((x, 50), word)
+                page.draw_rect(fitz.Rect(x, 60, x + 50, 90), color=None, fill=(1, 0, 0))
+                shade = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 9, 9))
+                shade.clear_with(x // 2)
+                page.insert_image(fitz.Rect(x, 100, x + 50, 150), pixmap=shade)
+
+        words, shapes, pictures = self.half(draw)
+        self.assertEqual((words, shapes, pictures), (["Seen"], 1, 1))
+
+    def test_a_copy_that_would_look_different_stays_whole(self):
+        def draw(page):
+            page.insert_text((10, 50), "Seen")
+            page.insert_text((210, 50), "Secret")
+
+        looks = iter(range(99))
+        with patch.object(crop_module, "_looks", lambda page: next(looks)):
+            self.assertIn("Secret", self.half(draw)[0])
 
 
 class WhiteEdgeTests(unittest.TestCase):

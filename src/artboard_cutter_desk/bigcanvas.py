@@ -15,6 +15,8 @@ from PySide6.QtWidgets import QHBoxLayout, QMenu, QVBoxLayout, QWidget
 from src.artboard_cutter_core.version import UPDATE_MANIFEST_URL
 from src.artboard_cutter_ui import cut_canvas
 from src.artboard_cutter_ui.drawer import Drawer
+from src.artboard_cutter_ui.naming import short_name
+from src.artboard_cutter_ui.sizing import reach
 from src.artboard_cutter_ui.workspace import bounds
 
 from . import look, theme
@@ -336,12 +338,15 @@ class BigCanvas:
         if p is None:
             text = "No artwork yet"
         else:
-            text = self.files_button.fontMetrics().elidedText(p.file_name, Qt.TextElideMode.ElideMiddle, NAME)
+            text = short_name(p.file_name, (one.file_name for one in self.profiles.values()), self.files_button.fontMetrics(), NAME)
             text += f"  ({list(self.profiles).index(self.active) + 1} of {count})" if count > 1 and self.active in self.profiles else ""
         size = getattr(self.dimensions, "full_text", "")
         self.files_button.setText(text)
         self.files_button.setToolTip("\n".join(filter(None, (p.file_name if p else "", size, "Show the list of all files (Ctrl+J)"))))
         self.windows.windows["files"].title.setText(f"Files, {len(self.tree.checked)} of {count} in the export" if count else "Files")
+        name = f"Batch size, {reach(len(self.batch_keys()), count)}" if count > 1 else "Batch size"
+        if name != self.size_quick.name:
+            self.size_quick.call(name, self.size_quick.toolTip(), "resize")
         sheets = len(self.drawer.proofs.names)
         self.pieces_button.setText(f"Pieces  {sheets}" if sheets else "Pieces")
         self.pieces_button.setEnabled(bool(sheets) or self.windows.shown("pieces"))

@@ -184,6 +184,30 @@ class BatchSizeTests(SizingBase):
         w.redo.click()
         self.assertEqual(self.sizes(), [("60", "30")] * 3)
 
+    def test_undo_takes_back_the_batch_that_was_made_last(self):
+        """Two batches that began from the same layout of the open artboard."""
+        a, b, c = self.open([("20", "20"), ("20", "25"), ("20", "35")])
+        w = self.w
+        w.tree.select_key(a)
+        w.change_selected([a, b], height=60)
+        w.undo.click()
+        w.change_selected([a, c], height=70)
+        self.assertEqual([height for _, height in self.sizes()], ["70", "25", "70"])
+        w.undo.click()
+        self.assertEqual([height for _, height in self.sizes()], ["20", "25", "35"])
+        w.redo.click()
+        self.assertEqual([height for _, height in self.sizes()], ["70", "25", "70"])
+
+    def test_the_window_says_how_many_artboards_it_is_for(self):
+        a, b, _ = self.open([("20", "20")] * 3)
+        titles = []
+        look = lambda d: (titles.append(d.windowTitle()), d.reject())
+        self.w.pick_boards({a})
+        self.run_batch(look)
+        self.w.pick_boards({a, b})
+        self.run_batch(look)
+        self.assertEqual(titles, ["Batch size, all 3 artboards", "Batch size, 2 of 3 artboards"])
+
     def test_deleted_artboard_comes_back_and_the_batch_still_undoes(self):
         a, b, _ = self.open([("20", "20")] * 3)
         self.run_batch(lambda d: (d.width_edit.setText("60"), d.apply.click()))

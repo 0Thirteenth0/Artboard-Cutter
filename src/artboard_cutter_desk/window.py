@@ -9,7 +9,7 @@ from PySide6.QtCore import QEvent, QSettings
 from src.artboard_cutter_core.settings import default_app_data_dir
 from src.artboard_cutter_core.source_state import source_stamp
 from src.artboard_cutter_ui import style
-from src.artboard_cutter_ui.controls import Count, Field
+from src.artboard_cutter_ui.controls import Count, Field, WidthEdit
 from src.artboard_cutter_ui.window import Studio
 
 from . import look
@@ -31,6 +31,13 @@ SAYS = {
 }
 
 
+def _unit(field):
+    """What a box holds, for sums. A comma between the widths of panels separates them, and is no decimal or thousands sign."""
+    if isinstance(field, WidthEdit) and "," in field.text():
+        return None
+    return field.unit.text() if hasattr(field, "unit") else "mm" if isinstance(field, (Field, Count)) else None
+
+
 class Desk(BigCanvas, Studio):
     # High Contrast stays as it was, for who needs it.
     palettes = {name: colors if name == "High Contrast" else COLORS for name, colors in style.PALETTES.items()}
@@ -43,7 +50,7 @@ class Desk(BigCanvas, Studio):
         self._job_verb = ""  # what is being done with a job, while job_busy
         super().__init__()
         self.furnish(settings or QSettings(str(default_app_data_dir() / "windows.ini"), QSettings.Format.IniFormat))
-        LineSums(self, lambda field: field.unit.text() if hasattr(field, "unit") else "mm" if isinstance(field, (Field, Count)) else None)
+        LineSums(self, _unit)
         self.set_theme(self.theme)
 
     @staticmethod

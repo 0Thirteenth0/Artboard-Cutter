@@ -41,6 +41,33 @@ def crop_rect(rect: fitz.Rect, crop: Crop | None) -> fitz.Rect:
                      rect.x0 + crop[2] * rect.width, rect.y0 + crop[3] * rect.height)
 
 
+def drop_hidden(data: bytes) -> bytes:
+    """A PDF without what lies outside its first page, so that nobody can bring back what a crop left out.
+
+    Vectors, inks, blending and pictures stay as they are. What shows only in part stays whole. When anything on
+    the page would look different, less is taken away, and in the end nothing.
+    """
+    with fitz.open(stream=data, filetype="pdf") as doc:
+        before = _looks(doc[0])
+    for spare in (0, 20):  # a letter can reach out of the box that its font gives it
+        with fitz.open(stream=data, filetype="pdf") as doc:
+            page = doc[0]
+            page.clip_to_rect(page.rect + (-spare, -spare, spare, spare))
+            made = doc.tobytes(garbage=4, deflate=True)
+        with fitz.open(stream=made, filetype="pdf") as doc:
+            if _looks(doc[0]) == before:
+                return made
+    return data
+
+
+def _looks(page):
+    """The page on nothing, where white artwork shows as well, and in inks."""
+    size = 1500 / max(page.rect.width, page.rect.height, 1)
+    shown = [page.get_pixmap(matrix=fitz.Matrix(size, size), colorspace=space, alpha=alpha)
+             for space, alpha in ((fitz.csRGB, True), (fitz.csCMYK, False))]
+    return [(one.width, one.height, one.digest) for one in shown]
+
+
 def crop_pdf_page(doc, index: int, crop: Crop | None) -> None:
     """Narrow the CropBox of an open PDF. Only the copy in memory changes, and nothing on the page does."""
     if crop is None:

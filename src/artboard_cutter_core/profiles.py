@@ -298,9 +298,9 @@ def _create_artwork_profiles_locked(
         if artboard_names and len(artboard_names) >= page_count:
             raw_names = artboard_names[:page_count]
         else:
-            raw_names = [stem if page_count == 1 else f"{stem}{idx + 1}" for idx in range(page_count)]
+            raw_names = [stem if page_count == 1 else f"{stem} p{idx + 1}" for idx in range(page_count)]
         output_names = make_unique_output_names(
-            [sanitize_output_name(name, stem if page_count == 1 else f"{stem}{idx + 1}") for idx, name in enumerate(raw_names)]
+            [sanitize_output_name(name, stem if page_count == 1 else f"{stem} p{idx + 1}") for idx, name in enumerate(raw_names)]
         )
         for page_index in range(page_count):
             page = doc.load_page(page_index)

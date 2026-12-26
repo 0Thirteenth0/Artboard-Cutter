@@ -1,15 +1,42 @@
 """Memory-bounded preview images. Only the GUI thread owns the cache and scheduling."""
 
+import json
 from collections import OrderedDict
 from math import isqrt
 from pathlib import Path
 from threading import Event
 
-from PySide6.QtCore import Qt, QTimer
+import pymupdf
+from PySide6.QtCore import QBuffer, QIODevice, Qt, QTimer
+from PySide6.QtGui import QImage
+from src.artboard_cutter_core.picture_quality import Picture
 
-from .backend import load_document
+from .backend import kept_document, load_document
 from .canvas import preview_image
 from .render_process import large_source
+
+
+def _packed(image, pictures, white):
+    room = QBuffer()
+    room.open(QIODevice.OpenModeFlag.WriteOnly)
+    image.save(room, "PNG")
+    facts = json.dumps([[(p.pixels, p.across, p.down, p.box) for p in pictures], white]).encode()
+    return facts + b"\n" + room.data().data()
+
+
+def _unpacked(data):
+    """(image, pictures, whether it is white artwork) as they were kept, or None."""
+    facts, line, picture = (data or b"").partition(b"\n")
+    try:
+        rows, white = json.loads(facts)
+        pictures = tuple(Picture(*map(tuple, row)) for row in rows)
+    except (ValueError, TypeError):
+        return None
+    image = QImage.fromData(picture, "PNG") if line else QImage()
+    if image.isNull():
+        return None
+    kind = QImage.Format.Format_ARGB32_Premultiplied if image.hasAlphaChannel() else QImage.Format.Format_RGB32
+    return image.convertToFormat(kind), pictures, white
 
 
 class PreviewCache:
@@ -21,10 +48,15 @@ class PreviewCache:
         self.thumbs = {}
         self.details = OrderedDict()
         self.pictures = {}  # what is known about the pictures inside each artwork, see picture_quality.py
+        self.white = set()  # artwork that is mostly white on an empty page
         self.refined = {}
         self.enlarge = ()
         self.detail_bytes = 0
         self.failed = set()
+        # Boothworks keeps small pictures, so that not every computer has to read whole files over the network:
+        # known(path, what) gives the bytes, named(path, what) the name for this version of the file, and
+        # remembered(path, what, bytes, name) keeps them. They are called beside the window.
+        self.known = self.named = self.remembered = None
         self.wanted = ()
         self.edge = 320
         self.pending = None
@@ -46,6 +78,7 @@ class PreviewCache:
         for key in self.details.keys() - live:
             self._remove_detail(key)
         self.failed.intersection_update(live)
+        self.white.intersection_update(live)
         if self.pending and self.pending[0] not in live:
             self.cancel()
         # Budget a square image for each possible row, allowing for rounding
@@ -83,12 +116,16 @@ class PreviewCache:
         self.refined.pop(key, None)
         self.failed.discard(key)
         self.thumbs[key] = self._small(image, self.edge)
-        self.pictures[key] = page.pictures
+        self.know(key, page.pictures, page.white)
         self._remove_detail(key)
         self.details[key] = image, page
         self.detail_bytes += image.sizeInBytes()
         while self.detail_bytes > self.DETAIL_BYTES:
             self._remove_detail(next(iter(self.details)))
+
+    def know(self, key, pictures, white):
+        self.pictures[key] = pictures
+        (self.white.add if white else self.white.discard)(key)
 
     def invalidate(self, key):
         if self.pending and self.pending[0] == key:
@@ -170,16 +207,26 @@ class PreviewCache:
         self.pending = key, cancel
 
         def read():
+            what = json.dumps(["artboard 2", pymupdf.VersionBind, index, edge, crop])
+            if self.known and (found := _unpacked(self.known(path, what))):
+                return found
+            named = self.named(path, what) if self.named else None  # for the file as it is now, since it can change meanwhile
+            image, pictures, white = draw()
+            image = preview_image(image)
+            if self.remembered and not cancel.is_set():
+                self.remembered(path, what, _packed(image, pictures, white), named)
+            return image, pictures, white
+
+        def draw():
+            if page := kept_document(path, index, max_pixels=edge, crop=crop):
+                return page.image, page.pictures, page.white
             if large_source(path):
-                image, pictures = w.workers.renderer.call("thumbnail", path, index, edge, crop, cancelled=cancel.is_set)
-            else:
-                page = load_document(path, index, preview_only=True, max_pixels=edge, cancelled=cancel.is_set,
-                                     crop=crop)
-                image, pictures = page.image, page.pictures
-            return preview_image(image), pictures
+                return w.workers.renderer.call("thumbnail", path, index, edge, crop, cancelled=cancel.is_set)
+            page = load_document(path, index, preview_only=True, max_pixels=edge, cancelled=cancel.is_set, crop=crop)
+            return page.image, page.pictures, page.white
 
         def finished(result, error):
-            image, pictures = result or (None, ())
+            image, pictures, white = result or (None, (), False)
             self.pending = None
             if not w._closing and not cancel.is_set() and w.profiles.get(key) is profile and key != w.active:
                 if refining:
@@ -190,7 +237,7 @@ class PreviewCache:
                     w.log(f"[WARN] Thumbnail unavailable for {path}: {error}")
                 else:
                     self.thumbs[key] = self._small(image, self.edge)
-                    self.pictures[key] = pictures
+                    self.know(key, pictures, white)
                     w.check_issues()
                     w.selection_settings.refresh()
                 if not self.refresh.isActive():

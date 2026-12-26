@@ -31,7 +31,7 @@ from src.artboard_cutter_core.overlap_marks import (
     mark_length_mm,
     raster_mark_ranges,
 )
-from src.artboard_cutter_core.picture_quality import LOW_DPI, lowest_picture
+from src.artboard_cutter_core.picture_quality import LOW_DPI, lowest_picture, printed_areas
 from src.artboard_cutter_core.raster_export import (
     choose_safe_raster_dpi,
     render_dimensions,
@@ -354,9 +354,9 @@ class Editor:
         self.artwork_color.setToolTip(colors.details if colors else "The color mode of this file could not be read.")
         self._mark(self.artwork_color, bool(colors and colors.mixed))
 
-    def show_pictures(self, sx, sy):
+    def show_pictures(self, sx, sy, areas):
         """How sharp the artwork's weakest picture is at this size."""
-        low = lowest_picture(self.canvas.cache.pictures.get(self.active, ()), sx, sy, self.profile.crop)
+        low = lowest_picture(self.canvas.cache.pictures.get(self.active, ()), sx, sy, self.profile.crop, areas)
         self.picture_row.setVisible(bool(low))
         if not low:
             return
@@ -701,7 +701,7 @@ class Editor:
                 sx, sy, stretch = artwork_scale(options.widths_mm, options.height_mm, options.bleed_mm,
                                                 *p.artwork_size_mm)
                 extra += f"   ·   X {sx:.1%}   Y {sy:.1%}" if stretch else f"   ·   Scale {sx:.1%}"
-                self.show_pictures(sx, sy)
+                self.show_pictures(sx, sy, printed_areas(options))
             finished = f"{format_panel_label(sum(options.widths_mm))} × {format_panel_label(options.height_mm)} mm"
             cropped = "   ·   Cropped" if p.crop else ""
             self.dimensions.set_value(f"{finished} finished{cropped}", finished, tooltip=detail + extra)
@@ -785,7 +785,8 @@ class Editor:
         state = self.history[self.active]
         source, target = (state.undo, state.redo) if direction < 0 else (state.redo, state.undo)
         if source:
-            target.append(state.committed)
+            left = state.committed
+            target.append(left)
             state.committed = source.pop()
             self.invalid_totals.pop(self.active, None)
             crop = self.profile.crop
@@ -794,7 +795,7 @@ class Editor:
             if crop != self.profile.crop:
                 self.show_crop()
             self._sync(edited=True)
-            self._batch_step(direction, state.committed)
+            self._batch_step(direction, left, state.committed)
 
     def reset(self):
         if not self.busy and self.profile and self.profile.reset_size_to_original():

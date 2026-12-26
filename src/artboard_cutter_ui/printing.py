@@ -246,7 +246,7 @@ class PrintActions:
             self.persist()
             self.progress.setRange(0, len(self._batch))
             self.progress.setValue(0)
-            self._status(self._short_of_space or f"Exporting {len(self._batch)} job(s)…", bool(self._short_of_space))
+            self._status(self._short_of_space or f"Exporting {count_text(len(self._batch), 'artboard')}…", bool(self._short_of_space))
             args = self._batch, self._plans, self._destination
             if self._large_print:
                 operation = partial(self.workers.renderer.call, "export", *args,
@@ -268,7 +268,8 @@ class PrintActions:
         elif failed:
             text = f"{result.completed} completed · {failed} failed. See Activity log."
         else:
-            text = f"Verified and exported {result.completed} job{'s' if result.completed != 1 else ''}."
+            text = f"Verified and exported {count_text(result.files, 'file')}"
+            text += "." if result.files == result.completed else f" of {count_text(result.completed, 'artboard')}."
         if self._skipped:
             text += f" {count_text(self._skipped)} skipped because the file is missing."
         if self._updated:

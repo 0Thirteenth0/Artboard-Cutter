@@ -12,7 +12,8 @@ import pymupdf as fitz
 
 from .batch import validate_profile
 from .layout import artwork_scale
-from .picture_quality import LOW_DPI, lowest_picture
+from .output_io import normalized_extension
+from .picture_quality import LOW_DPI, lowest_picture, printed_areas
 from .preflight import estimate_export_job
 from .profiles import ArtworkProfile
 
@@ -56,8 +57,8 @@ def _why(path) -> str:
     return f"It is damaged, or not what its name says. {again}"
 
 
-def find_issues(profile: ArtworkProfile, pictures=(), *, unreadable=False, problem="") -> tuple[Issue, ...]:
-    """Severe ones first. problem says what is wrong with a value that is still being typed."""
+def find_issues(profile: ArtworkProfile, pictures=(), *, white=False, unreadable=False, problem="") -> tuple[Issue, ...]:
+    """Severe ones first. white is for mostly white artwork on an empty page. problem says what is wrong with a value that is still being typed."""
     if profile.validation_state == "missing":
         return (Issue("missing", "File not found", "The artwork was moved, renamed or deleted.", True, True),)
     if unreadable or profile.output_status == "Probe failed":
@@ -74,13 +75,18 @@ def find_issues(profile: ArtworkProfile, pictures=(), *, unreadable=False, probl
         values = validate_profile(profile)
         if all(profile.artwork_size_mm):
             sx, sy, _ = artwork_scale(values.widths_mm, values.height_mm, values.bleed_mm, *profile.artwork_size_mm)
-            low = lowest_picture(pictures, sx, sy, profile.crop)
+            low = lowest_picture(pictures, sx, sy, profile.crop, printed_areas(values))
             if low and low.blurry:
                 severe = low.dpi < VERY_LOW_DPI
                 found.append(Issue(
                     "very blurry" if severe else "blurry", f"{'Very blurry' if severe else 'Blurry'} picture",
                     f"A picture prints {low.width_mm:.0f} × {low.height_mm:.0f} mm at {low.label}. "
                     f"Below {LOW_DPI} dpi it looks blurry. Ask the client for a larger one.", severe))
+        if white and not values.preserve_vectors:
+            kind = {"pdf": "raster PDF", "tif": "TIFF"}.get(normalized_extension(values.export_format), "JPG")
+            found.append(Issue("white", "White artwork won't show",
+                               f"The empty page around it becomes white too in a {kind}, so the two can't be told apart. "
+                               "Export it as Lossless PDF.", True))
         estimate = estimate_export_job(
             cuts=values.cuts, widths_mm=values.widths_mm, height_mm=values.height_mm, bleed_mm=values.bleed_mm,
             overlap_mm=values.overlap_mm, overlap_mode=values.overlap_mode, dpi=values.dpi,

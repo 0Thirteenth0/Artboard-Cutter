@@ -136,6 +136,17 @@ def panel_labels(pieces):
     return labels
 
 
+SCREEN_SIDES = ("Left", "Top", "Bottom", "Right")  # the pieces around an LED opening, in the order of leaves()
+
+
+def piece_names(cuts, width, height):
+    """What the pieces of an artwork with its own cuts are called, on the screen and in the names of their files. Nothing for plain panels."""
+    if cuts is None:
+        return ()
+    labels = panel_labels(cuts.leaves(width, height))
+    return tuple(f"{one} {side}" for one, side in zip(labels, SCREEN_SIDES, strict=True)) if cuts.screen else tuple(labels)
+
+
 @dataclass(frozen=True)
 class SheetSide:
     """One allowance for the complete side, with actual seam ends for marks."""

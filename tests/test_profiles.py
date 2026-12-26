@@ -66,7 +66,7 @@ class ArtworkProfileTests(unittest.TestCase):
             profiles = create_artwork_profiles(path, bleed_mm="5", overlap_mm="10", dpi="96")
 
             self.assertEqual(len(profiles), 3)
-            self.assertEqual([p.file_name for p in profiles], ["Poster1", "Poster2", "Poster3"])
+            self.assertEqual([p.file_name for p in profiles], ["Poster p1", "Poster p2", "Poster p3"])
             self.assertEqual([p.source_page_index for p in profiles], [0, 1, 2])
             self.assertEqual([p.source_page_count for p in profiles], [3, 3, 3])
             for profile, label in zip(profiles, ("100", "120", "140"), strict=True):

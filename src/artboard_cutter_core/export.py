@@ -5,8 +5,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .concurrency import PDF_OPERATION_LOCK
-from .crop import Crop, check_crop, crop_rect
-from .cuts import Cuts, build_layout, panel_labels
+from .crop import Crop, check_crop, crop_rect, drop_hidden
+from .cuts import Cuts, build_layout, panel_labels, piece_names
 from .errors import ExportCancelled, ExportError, error_message
 from .layout import format_panel_label
 from .logging_config import get_logger, log_event
@@ -223,7 +223,8 @@ def _process_file_locked(file_path: Path, options: ExportOptions, log_cb=None) -
         outdir = options.output_root
         outdir.mkdir(parents=True, exist_ok=True)
         plan = options.output_plan or OutputPlan.capture(
-            build_output_paths(outdir, base_name, len(panel_layout), export_fmt, preserve_vectors=preserve_vectors),
+            build_output_paths(outdir, base_name, len(panel_layout), export_fmt, preserve_vectors=preserve_vectors,
+                               names=piece_names(options.cuts, sum(values.widths_mm), values.height_mm)),
             cleanup_stale=options.cleanup_stale,
         )
         plan = replace(plan, source=approved_source)
@@ -325,7 +326,10 @@ def _process_file_locked(file_path: Path, options: ExportOptions, log_cb=None) -
 
 
 def write_cropped(path: Path, page_index: int, crop: Crop, name: str, folder: Path) -> Path:
-    """A one-page Lossless PDF of the kept part, as large as in the source file, for other programs."""
+    """A one-page Lossless PDF of the kept part, as large as in the source file, for other programs.
+
+    What lies outside the crop isn't in it. A picture that is cut by the edge keeps all of its pixels.
+    """
     with PDF_OPERATION_LOCK, open_pdf_robust(path) as doc:
         rect = crop_rect(doc.load_page(page_index).rect, crop)
     options = ExportOptions(
@@ -333,4 +337,10 @@ def write_cropped(path: Path, page_index: int, crop: Crop, name: str, folder: Pa
         output_root=Path(folder), preserve_vectors=True, page_index=page_index, output_name=name, crop=crop,
     )
     made, = process_file(path, options).output_paths
+    try:
+        with PDF_OPERATION_LOCK:
+            clean = drop_hidden(made.read_bytes())
+        made.write_bytes(clean)
+    except (RuntimeError, ValueError):  # it is a right copy without this too
+        get_logger("export", filename="export.log").exception("What lies outside the crop could not be taken out of %s", made)
     return made

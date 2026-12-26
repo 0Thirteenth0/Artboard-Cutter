@@ -22,6 +22,8 @@ from PySide6.QtWidgets import (
 from src.artboard_cutter_core.batch import RETRY_STATES
 from src.artboard_cutter_core.profiles import ArtworkProfile, validate_output_name
 
+from .naming import NameDelegate
+
 KEY = Qt.ItemDataRole.UserRole
 CHECKED, CLEAR = Qt.CheckState.Checked, Qt.CheckState.Unchecked
 
@@ -58,6 +60,7 @@ class ArtworkTree(QTreeWidget):
         self.setTextElideMode(Qt.TextElideMode.ElideMiddle)
         self.profiles: dict[str, ArtworkProfile] = {}
         self.items: dict[str, QTreeWidgetItem] = {}
+        self.setItemDelegateForColumn(0, NameDelegate(self, lambda: tuple(p.file_name for p in self.profiles.values())))
         self.groups: dict[Path, QTreeWidgetItem] = {}
         self.checked = set()
         self.retryable = set()

@@ -122,11 +122,28 @@ def read_pictures(page) -> tuple[Picture, ...]:
         return ()
 
 
-def lowest_picture(pictures, sx: float, sy: float, crop: Crop | None = None) -> LowPicture | None:
-    """The picture with the fewest pixels for its printed size, of those that are printed at all."""
+def printed_areas(values) -> tuple[Crop, ...]:
+    """The parts of the artwork that its own cuts print, with their bleed and overlap, in shares of it. values are those of an export."""
+    if not values.cuts:
+        return (WHOLE,)
+    bleed, more = values.bleed_mm, max(values.bleed_mm, values.overlap_mm)
+    width, height = sum(values.widths_mm), values.height_mm
+    across, down = width + 2 * bleed, height + 2 * bleed
+    return tuple((max(0.0, p.x + bleed - more) / across, max(0.0, p.y + bleed - more) / down,
+                  min(across, p.right + bleed + more) / across, min(down, p.bottom + bleed + more) / down)
+                 for p in values.cuts.leaves(width, height))
+
+
+def _touch(one, other) -> bool:
+    return min(one[2], other[2]) - max(one[0], other[0]) > 1e-6 and min(one[3], other[3]) - max(one[1], other[1]) > 1e-6
+
+
+def lowest_picture(pictures, sx: float, sy: float, crop: Crop | None = None, areas=(WHOLE,)) -> LowPicture | None:
+    """The picture with the fewest pixels for its printed size, of those that are printed at all. areas are shares of what the crop keeps."""
     left, top, right, bottom = crop or WHOLE
-    shown = [p for p in pictures if min(p.box[2], right) - max(p.box[0], left) > 1e-6
-             and min(p.box[3], bottom) - max(p.box[1], top) > 1e-6]
+    across, down = right - left, bottom - top
+    areas = [(left + a[0] * across, top + a[1] * down, left + a[2] * across, top + a[3] * down) for a in areas]
+    shown = [p for p in pictures if any(_touch(p.box, area) for area in areas)]
     if not shown:
         return None
     worst = min(shown, key=lambda p: p.dpi(sx, sy))

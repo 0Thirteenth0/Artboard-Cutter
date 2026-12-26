@@ -48,7 +48,7 @@ Compare the result with the matching filename in [SHA256SUMS.txt](https://github
 7. Choose the **Output folder**. Select artboards on the canvas or tick their rows in the file list. Check the selected count.
 8. Look for artboards with a yellow or red glow, see [Warnings](#warnings). A blue glow means still to be exported, a green one exported. Click **Export selected**. It only asks before replacing or deleting files, once for the whole batch.
 
-A queue item named `Lobby_Wall` produces files such as `Lobby_Wall_1.tif`, `Lobby_Wall_2.tif`, and `Lobby_Wall_3.tif`.
+A queue item named `Lobby_Wall` produces files such as `Lobby_Wall_1.tif`, `Lobby_Wall_2.tif`, and `Lobby_Wall_3.tif`. The files of an LED screen have the names of the pieces on the canvas, such as `Lobby_Wall_2-1 Top.tif`.
 
 ## Queue and live preview
 
@@ -131,9 +131,11 @@ Yellow and red glows slowly breathe, a brighter stretch of the glow travels arou
 An artboard with a warning has a yellow glow, and a red one when it is serious. Click it and open the **Warnings** tab to see what is wrong. **Dismiss** removes a warning that doesn't matter, and its glow. **Bring back** below the list shows the dismissed ones again. Dismissed warnings are saved with the job. They come back when it gets worse, such as a blurry picture that is made much larger, or when the file changes or an export fails again. **Fix first** marks what keeps the artboard from being exported, so it can't be dismissed.
 
 - Yellow: a picture below 72 dpi at the printed size, a file that was saved again after it was added, overlap marks that don't fit in the bleed, a PDF page over 5,080 mm, and a DPI that will be reduced.
-- Red: a picture below 36 dpi, panels that lose their overlap to pixel rounding, a failed export, a missing or unreadable file, and settings that can't be exported.
+- Red: a picture below 36 dpi, panels that lose their overlap to pixel rounding, a failed export, a missing or unreadable file, white artwork in a TIFF, JPG or Raster PDF, where it can't be seen, and settings that can't be exported.
 
-Pictures are checked when an artboard is first drawn on the canvas, and again when it is exported.
+White artwork is shown on gray on the canvas. The gray is never printed. A missing file has a **Find the file** button that puts another file in its place and keeps the sizes and the layout.
+
+Pictures are checked when an artboard is first drawn on the canvas, and again when it is exported. Only what is printed counts, so not a picture in an LED opening or beside the Manual pieces.
 
 ## Dimensions, bleed, and overlap
 

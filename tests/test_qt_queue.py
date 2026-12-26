@@ -91,9 +91,9 @@ class QueueTests(DesktopCase):
         self.assertTrue(w.run.isEnabled())
         w.run.click()
         self.wait()
-        self.assertEqual({p.name for p in self.out.iterdir()}, {f"Grouped{i}_1.pdf" for i in range(1, 5)})
+        self.assertEqual({p.name for p in self.out.iterdir()}, {f"Grouped p{i}_1.pdf" for i in range(1, 5)})
         for i in range(4):
-            with fitz.open(self.out / f"Grouped{i+1}_1.pdf") as pdf:
+            with fitz.open(self.out / f"Grouped p{i+1}_1.pdf") as pdf:
                 self.assertEqual(pdf[0].get_text().strip(), str(i))
         w.tree.check(keys[::2], False)
         self.assertEqual(c.selected_boards, set(keys[1::2]))

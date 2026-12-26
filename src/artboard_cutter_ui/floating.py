@@ -95,8 +95,8 @@ class FloatingInspector(QFrame):
         room = self.canvas.room
         return min(max(1, self.canvas.height()-room.top()-room.bottom()-12), 40 if self.contents.isHidden() else self.tall())
 
-    def set_title(self, name):
-        self.handle.set_value("⠿  " + name, tooltip=f"{name}   ·   Drag to move, double-click to reset")
+    def set_title(self, name, among=()):
+        self.handle.set_value("⠿  " + name, among=[f"⠿  {other}" for other in among], tooltip=f"{name}   ·   Drag to move, double-click to reset")
 
     def update_icon(self):
         collapsed = self.contents.isHidden()

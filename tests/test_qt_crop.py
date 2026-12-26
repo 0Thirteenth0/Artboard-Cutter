@@ -55,6 +55,23 @@ class CropWindowTests(DesktopCase):
         QTest.mouseMove(view, b)
         QTest.mouseRelease(view, LEFT, pos=b)
 
+    def test_a_frame_is_drawn_inside_the_whole_artwork_and_moved_once_it_is_smaller(self):
+        self.poster()
+
+        def act(d):
+            self.drag(d.view, (.2, .2), (.6, .7))
+            for got, wanted in zip(d.view.crop, (.2, .2, .6, .7)):
+                self.assertAlmostEqual(got, wanted, delta=.01)
+            self.drag(d.view, (.4, .4), (.5, .4))
+            for got, wanted in zip(d.view.crop, (.3, .2, .7, .7)):
+                self.assertAlmostEqual(got, wanted, delta=.01)
+            d.view.zoom = 12  # no side of the frame is in sight, so another one is drawn
+            d.view.pan = QPointF()
+            middle = d.view.shares(QPointF(d.view.rect().center()))
+            self.drag(d.view, middle, (middle[0] + .01, middle[1] + .01))
+            self.assertAlmostEqual(d.view.crop[2] - d.view.crop[0], .01, delta=.002)
+        self.assertTrue(self.crop(act))
+
     def test_drag_a_side_then_undo_and_redo(self):
         p = self.poster()
 

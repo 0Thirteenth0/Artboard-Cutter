@@ -22,6 +22,7 @@ from src.artboard_cutter_core.sizing import (
 from .boards import overlapping
 from .controls import Field, Switch, above, label, line, row
 from .editor import History, measurements
+from .naming import NameDelegate
 from .printing import count_text
 from .selection import VARIES, common
 
@@ -48,6 +49,11 @@ def marks_text(profile):
     return f"{profile.overlap_mark_opacity}%" if profile.bleed_on and profile.overlap_marks else "Off"
 
 
+def reach(count, total):
+    """How many artboards a change is for: all 17, or 3 of 17."""
+    return f"all {total}" if count == total else f"{count} of {total}"
+
+
 class SizeDialog(QDialog):
     """A box shows what all artboards have, or Varies. Only what is set here changes them, the rest stays as it is.
 
@@ -56,7 +62,7 @@ class SizeDialog(QDialog):
     def __init__(self, studio, keys):
         super().__init__(studio)
         self.studio = studio
-        self.setWindowTitle("Batch size")
+        self.setWindowTitle(f"Batch size, {reach(len(keys), len(studio.profiles))} artboards")
         profiles = [studio.profiles[k] for k in keys]
         self.sizes = {k: finished_size(studio.profiles[k]) for k in keys}
         self.usual = usual_size(self.sizes.values())
@@ -135,6 +141,8 @@ class SizeDialog(QDialog):
         self.tree.setIconSize(QSize(62, 28))
         self.tree.setSelectionMode(QTreeWidget.SelectionMode.NoSelection)
         self.tree.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        names = tuple(p.file_name for p in profiles)
+        self.tree.setItemDelegateForColumn(0, NameDelegate(self.tree, lambda: names))
         header = self.tree.header()
         header.setStretchLastSection(False)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
@@ -284,13 +292,16 @@ class SizeActions:
     def setup_sizing(self):
         self.batches = []  # {key: (layout before, layout after)} of every batch that undo may still reach
 
-    def batch_size(self):
+    def batch_keys(self):
         """Several selected artboards, or else all of them."""
+        checked = self.tree.checked
+        return [k for k in self.profiles if len(checked) < 2 or k in checked]
+
+    def batch_size(self):
         if self.busy or self.pending or not self.profiles or not self.piece_editor.apply_fields():
             return
         self._commit()
-        checked = self.tree.checked
-        dialog = SizeDialog(self, [k for k in self.profiles if len(checked) < 2 or k in checked])
+        dialog = SizeDialog(self, self.batch_keys())
         accepted, plans = dialog.exec(), dialog.chosen()
         self.chains.remove(dialog.chain)
         dialog.deleteLater()
@@ -358,10 +369,14 @@ class SizeActions:
             return True
         return False
 
-    def _batch_step(self, direction, layout):
-        """Undo or redo the rest of a batch, except for artboards that were changed since."""
+    def _batch_step(self, direction, left, layout):
+        """Undo or redo the rest of a batch, except for artboards that were changed since.
+
+        left is what the open artboard had until now. Two batches can begin from one layout, so that alone doesn't say which it was.
+        """
+        before, after = (layout, left) if direction < 0 else (left, layout)
         batch = next((b for b in self.batches if self.active in b
-                      and b[self.active][direction > 0] is layout), None)
+                      and b[self.active][0] is before and b[self.active][1] is after), None)
         keys = []
         for key, layouts in (batch or {}).items():
             state = self.history.get(key)

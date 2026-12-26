@@ -29,6 +29,10 @@ from PySide6.QtWidgets import (
 from src.artboard_cutter_core.layout import PanelWidthText
 from src.artboard_cutter_core.studio_window import client_animation_enabled
 
+from .naming import short_name
+
+ARTWORK = "Artwork (*.pdf *.ai *.tif *.tiff *.jpg *.jpeg *.png);;All files (*.*)"  # what a file dialog offers
+
 
 def line(vertical=False):
     rule = QFrame()
@@ -79,8 +83,10 @@ class Elided(QLabel):
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.setTextFormat(Qt.TextFormat.PlainText)
 
-    def set_value(self, text, compact="", *, tooltip=""):
+    def set_value(self, text, compact="", *, tooltip="", among=()):
+        """among are the other names it should be told from while it is cut short."""
         self.full_text = text
+        self.among = tuple(among)
         self.setToolTip(tooltip or text)
         self.setAccessibleName(text)
         self.compact = compact
@@ -95,7 +101,7 @@ class Elided(QLabel):
         text = getattr(self, "full_text", "")
         if metrics.horizontalAdvance(text) > width:
             text = getattr(self, "compact", "") or text
-        self.setText(metrics.elidedText(text, Qt.TextElideMode.ElideMiddle, width))
+        self.setText(short_name(text, getattr(self, "among", ()), metrics, width))
 
 
 class FolderEdit(QLineEdit):
