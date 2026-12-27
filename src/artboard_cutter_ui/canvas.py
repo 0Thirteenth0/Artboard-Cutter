@@ -300,7 +300,13 @@ class Canvas(QWidget):
         seen = QRectF(self.rect())
         key = next((k for k in (self.scene.active, *both) if k in both and seen.contains(before[k])), both[0])
         self.zoom *= scale / self.scale
-        self.pan += before[key] - self._corners()[key]
+        now = self._corners()
+        # When the one that is worked on had to go elsewhere, the others stay in place on screen, as long as its middle can be seen there.
+        other = next((k for k in both if k != key and k in self.scene.rects and seen.contains(before[k])), None)
+        if other and key in self.scene.went:
+            there = QRectF(now[key] + before[other] - now[other], self.scene.rects[key].size() * self.scale)
+            key = other if self._free().contains(there.center()) else key
+        self.pan += before[key] - now[key]
         self.zoomChanged.emit(self.zoom)
         self.update()
 
@@ -775,6 +781,7 @@ class Canvas(QWidget):
             return
         if press.origins and self.can_move:
             # Refit the world bounds, leaving the current screen transform intact.
+            self.scene.put(press.origins)
             press.origins.clear()
             self._end_drag()
             self._moved()
@@ -860,6 +867,7 @@ class Canvas(QWidget):
         if (key in arrows and self.scene.multi and self.can_move and self.selected_boards
                 and event.modifiers() in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.ShiftModifier)):
             self._stop_motion()
+            self.scene.put(self.selected_boards)
             step = QPointF(*arrows[key]) * (10 if event.modifiers() else 1)
             if not self.trail.alive():
                 self._begin_trail(self.selected_boards)

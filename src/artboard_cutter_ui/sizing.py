@@ -19,7 +19,6 @@ from src.artboard_cutter_core.sizing import (
     usual_size,
 )
 
-from .boards import overlapping
 from .controls import Field, Switch, above, label, line, row
 from .editor import History, measurements
 from .naming import NameDelegate
@@ -346,14 +345,15 @@ class SizeActions:
             batch[key] = before, state.committed
         self.batches = [*self.batches, batch][-60:]
         self.restored.clear()
-        moved = self._show_sizes(plans)
+        words = self._show_sizes(plans)
         self._status(f"Changed {count_text(len(plans))}. Ctrl+Z takes it back."
-                     + (" Arranged them again so they don't overlap." if moved else ""), temporary=True)
+                     + words, temporary=True)
 
     def _show_sizes(self, keys):
-        """Bring the list, the canvas and the settings up to date. Says if artboards had to move."""
+        """Bring the list, the canvas and the settings up to date. Says which artboards had to move."""
         scene = self.canvas.scene
-        apart = not overlapping(scene.rects)
+        away = scene.away.keys() & set(keys)
+        scene.loose.update(keys)
         for key in keys:
             self.tree.refresh(key)
         with self.canvas.still():
@@ -364,10 +364,12 @@ class SizeActions:
             self.schedule_recovery()
             self._enable()
         self.canvas.update()
-        if apart and overlapping(scene.rects):
+        if not scene.away.keys() & set(keys) - away:
+            return ""
+        if scene.boards.keys() <= set(keys):  # nothing else is there to keep its place
             self.canvas.arrange(stay=True)
-            return True
-        return False
+            return " Arranged them again so they don't overlap."
+        return " What grew over others went to a free place. The others stay."
 
     def _batch_step(self, direction, left, layout):
         """Undo or redo the rest of a batch, except for artboards that were changed since.
