@@ -247,7 +247,7 @@ class ArtworkActions:
             canvas._end_drag()
             canvas._stop_motion()
             with canvas.still():
-                canvas.scene.sync(self.profiles)
+                canvas.scene.sync(self.profiles, bool(self.pending))
                 canvas.cache.sync()
             if not self._staying and self.profiles:  # files were added
                 if before and canvas.isVisible():
