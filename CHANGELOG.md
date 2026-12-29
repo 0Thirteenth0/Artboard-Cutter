@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### What is on the screen is what is printed
 
+- The colors can be changed again after a crop window was open.
 - The files of an LED screen have the names of the pieces on the canvas, such as `Wall_2-1 Top.pdf`. Files exported under the earlier names are found and offered for replacing.
 - `1100,542` in the list of panel widths is two panels again, not one of 1100.542 mm.
 - White artwork is shown on gray, and a TIFF, JPG or Raster PDF of it gets a red warning, because it would be an empty white picture. Lossless PDF keeps it.
