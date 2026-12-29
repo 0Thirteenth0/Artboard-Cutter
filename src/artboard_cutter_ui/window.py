@@ -1,6 +1,7 @@
 """The production PySide6 desktop. The canvas, queue and editor share one active row."""
 from __future__ import annotations
 
+from functools import partial
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QSize, Qt, QTimer, QUrl, Slot
@@ -51,7 +52,7 @@ class Studio(Editor, ArtworkActions, SizeActions, CropActions, IssueActions, Pri
         self.setWindowTitle("Artboard Cutter")
         self.setWindowIcon(QIcon(str(SAMPLE_PATH.parents[2] / "assets/artboard_cutter.ico")))
         self.setAcceptDrops(True)
-        self._icons = []
+        self._icons = {}  # every button with an icon in the colors of the theme, as long as it is there
         self._syncing = True
         self._closing = self._keep_snapshot = self._closed = False
         self._asking_close = False
@@ -192,8 +193,14 @@ class Studio(Editor, ArtworkActions, SizeActions, CropActions, IssueActions, Pri
         item.clicked.connect(lambda: action())
         if glyph:
             item.setIconSize(QSize(17, 17))
-            self._icons.append((item, glyph))
+            self.keep_icon(item, glyph)
         return item
+
+    def keep_icon(self, item, glyph):
+        """Draw this icon again when the theme changes. The buttons of a window that is closed go with it."""
+        key = object()
+        self._icons[key] = item, glyph
+        item.destroyed.connect(partial(self._icons.pop, key, None))
 
     def set_glow_effects(self, on):
         self.canvas.effects.set_on(on)
@@ -205,7 +212,7 @@ class Studio(Editor, ArtworkActions, SizeActions, CropActions, IssueActions, Pri
         c = self.colors = self.palettes[name]
         self.setStyleSheet(self.make_sheet(c))
         self.canvas.set_colors(c)
-        for item, glyph in self._icons:
+        for item, glyph in list(self._icons.values()):
             color = c["text"] if item.text() else c["sub"]
             if self.top.isAncestorOf(item) or self.lower.isAncestorOf(item):
                 color = "#f5f8ff"

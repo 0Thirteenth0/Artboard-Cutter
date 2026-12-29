@@ -58,7 +58,7 @@ class PieceInspector(QFrame):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             button.setFixedHeight(48)
-            studio._icons.append((button, ("panel", "screen", "manual")[i]))
+            studio.keep_icon(button, ("panel", "screen", "manual")[i])
             button.setCheckable(True)
             self.modes.addButton(button, i)
             self.tabs.layout().addWidget(button, 1)

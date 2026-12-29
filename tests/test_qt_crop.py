@@ -3,7 +3,7 @@
 from unittest.mock import patch
 
 import pymupdf as fitz
-from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
 from PySide6.QtTest import QTest
 
 from src.artboard_cutter_core.cuts import Cuts, Piece
@@ -45,6 +45,8 @@ class CropWindowTests(DesktopCase):
             return dialog.result()
         with patch.object(CropDialog, "exec", use):
             (start or self.w.crop_button.click)()
+        # Without app.exec() the closed crop window would stay, and so would its buttons.
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         self.wait()
         return bool(seen)
 
@@ -54,6 +56,17 @@ class CropWindowTests(DesktopCase):
         QTest.mouseMove(view, (a + b) / 2)
         QTest.mouseMove(view, b)
         QTest.mouseRelease(view, LEFT, pos=b)
+
+    def test_the_colors_can_be_changed_after_cropping(self):
+        self.poster()
+        self.assertTrue(self.crop(lambda dialog: dialog.reject()))
+        kept = len(self.w._icons)
+        for name in ("Graphite", "Dark Pro"):
+            self.w.set_theme(name)
+            self.assertEqual(self.w.theme, name)
+        self.assertTrue(self.crop(lambda dialog: dialog.reject()))
+        self.w.set_theme("Graphite")
+        self.assertEqual(len(self.w._icons), kept)  # buttons of closed windows are not kept
 
     def test_a_frame_is_drawn_inside_the_whole_artwork_and_moved_once_it_is_smaller(self):
         self.poster()
